@@ -38,14 +38,31 @@
         try {
           const r = await fetch(url + "/api/life?from=" + encodeURIComponent(location.pathname.split("/")[1] || "") + "&why=" + why,
             { method: "POST", headers: { "X-Key": key, "Content-Type": "application/json" }, body: json });
-          if (r.ok) { set("hayato_life_sig", sig); break; }
+          if (r.ok) { set("hayato_life_sig", sig); set("hayato_key_bad", ""); break; }
+          if (r.status === 401) { set("hayato_key_bad", "1"); askKey(); break; }   // 2026-12-01 古い合言葉のまま11/16から届いていなかった
         } catch {}
         set("hayato_url_at", "0"); url = await hayatoUrl();  // URLが変わっていたかもしれない → 読み直して1回だけやり直す
       }
     } catch {} finally { busy = false; }
   }
 
-  window.addEventListener("load", () => setTimeout(() => send("open"), 4000));
+  // 2026-12-01 合言葉ちがい（入口が momo-hisho.pages.dev に移って、ここの古い合言葉が直らなかった）→ 小さな帯で1回だけ入れ直してもらう。閉じたら7日出さない
+  function askKey() {
+    if (document.getElementById("hsKeyBar") || Date.now() < (+get("hayato_key_snooze") || 0)) return;
+    const b = document.createElement("div"); b.id = "hsKeyBar";
+    b.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;background:#fff;color:#222;border:2px solid #333;border-radius:12px;padding:10px 12px;font:14px/1.5 sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.25);display:flex;gap:8px;align-items:center;flex-wrap:wrap";
+    b.innerHTML = '<span style="flex:1 1 180px">ももへ記録を渡す合言葉が古くなっています（もものと同じ合言葉）</span>' +
+      '<button id="hsKeyOk" style="min-height:40px;padding:0 14px;border-radius:8px;border:0;background:#e0705a;color:#fff;font-weight:700">入れ直す</button>' +
+      '<button id="hsKeyNo" style="min-height:40px;padding:0 10px;border-radius:8px;border:1px solid #999;background:#fff">今はいい</button>';
+    document.body.appendChild(b);
+    b.querySelector("#hsKeyNo").onclick = () => { set("hayato_key_snooze", String(Date.now() + 7 * 864e5)); b.remove(); };
+    b.querySelector("#hsKeyOk").onclick = () => {
+      const v = String(prompt("ももの合言葉を入れてください（半角英数字）") || "").normalize("NFKC").replace(/\s+/g, "");
+      if (!v || !/^[\x21-\x7e]+$/.test(v)) return;
+      set("hayato_key", v); set("hayato_life_sig", ""); b.remove(); last = 0; send("key");
+    };
+  }
+  window.addEventListener("load", () => setTimeout(() => { if (get("hayato_key_bad")) askKey(); send("open"); }, 4000));
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") send("close"); });
   setInterval(() => { if (document.visibilityState === "visible") send("tick"); }, 10 * 60 * 1000);
 })();
